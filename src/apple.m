@@ -172,16 +172,19 @@ static BOOL valid(Window w,int background) {
        !CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)info[(id)kCGWindowBounds],&frame)) return NO;
     return CGRectEqualToRect(frame,CGRectMake(w.x,w.y,w.w,w.h));
 }
-// -1 = left click. Only post to the verified PID, never to the global HID stream.
+// -2 = middle click, -1 = left click. Only post to the verified PID, never to the global HID stream.
 int send_action(Window w,double x,double y,int key,int background,uint32_t hold) {
     @autoreleasepool {
         if(!valid(w,background)) return 0;
         CGPoint p=CGPointMake(w.x+x*w.w,w.y+y*w.h);
         CGEventRef down=NULL,up=NULL;
-        if(key<0) {
+        if(key==-2) {
+            down=CGEventCreateMouseEvent(NULL,kCGEventOtherMouseDown,p,kCGMouseButtonCenter);
+            up=CGEventCreateMouseEvent(NULL,kCGEventOtherMouseUp,p,kCGMouseButtonCenter);
+        } else if(key==-1) {
             down=CGEventCreateMouseEvent(NULL,kCGEventLeftMouseDown,p,kCGMouseButtonLeft);
             up=CGEventCreateMouseEvent(NULL,kCGEventLeftMouseUp,p,kCGMouseButtonLeft);
-        } else {
+        } else if(key>=0) {
             down=CGEventCreateKeyboardEvent(NULL,key,true);
             up=CGEventCreateKeyboardEvent(NULL,key,false);
         }
@@ -235,7 +238,7 @@ int cancelled(void) {return interrupted || atomic_load(&stopFlag);}
             self.running=NO;
             if(cancelled())return;
             [NSApp stopModal];
-            NSDictionary *labels=@{@10:@"活跃度页",@11:@"检测到可领任务",@12:@"检测到候选宝箱",@13:@"检测到邮件领取按钮",@14:@"检测到战斗",@15:@"未识别到可执行场景",@16:@"游戏入口，未操作",@17:@"当前页面已停止操作",@18:@"剧情对话",@19:@"地图传送",@20:@"喷泉签到",@21:@"环期领取",@22:@"钓鱼",@23:@"渔获大作战",@24:@"识别到其他任务面板，未执行"};
+            NSDictionary *labels=@{@10:@"活跃度页",@11:@"检测到可领任务",@12:@"检测到候选宝箱",@13:@"检测到邮件领取按钮",@14:@"检测到战斗，未确认锁敌",@15:@"未识别到可执行场景",@16:@"游戏入口，未操作",@17:@"当前页面已停止操作",@18:@"剧情对话",@19:@"地图传送",@20:@"喷泉签到",@21:@"环期领取",@22:@"钓鱼",@23:@"渔获大作战",@24:@"识别到其他任务面板，未执行",@25:@"检测到战斗和锁定标记",@26:@"未能确认锁敌，已停止。请检查中键绑定和游戏画面。"};
             if(!mode && status>100 && status<=131) {
                 NSMutableArray *marks=[NSMutableArray array];
                 for(int i=0;i<5;i++) if((status-100)&(1<<i)) [marks addObject:@((i+1)*20).stringValue];
@@ -263,7 +266,7 @@ static void menu(void){
     panel.messageText=@"NTE Mac · Alpha";
     panel.informativeText=@"屏幕录制、辅助功能均已通过。可从大世界开始导航，其余模式请先打开对应页面。除只读识别外均会尝试向异环发送输入，最长 30 秒。存在误操作和账号风险。";
     NSPopUpButton *menu=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,280,28) pullsDown:NO];
-    [menu addItemsWithTitles:@[@"只读识别",@"领取当前页活跃奖励",@"领取全部邮件附件",@"战斗普攻",@"跳过当前对话",@"传送至选中地点",@"喷泉签到选项",@"环期任务领取",@"钓鱼一轮（实验）",@"渔获大作战（实验）",@"单角色战斗 · 技能冷却识别",@"从大世界打开活跃度并领取",@"从大世界打开邮件并领取",@"从大世界打开环期任务并领取"]];
+    [menu addItemsWithTitles:@[@"只读识别",@"领取当前页活跃奖励",@"领取全部邮件附件",@"战斗普攻",@"跳过当前对话",@"传送至选中地点",@"喷泉签到选项",@"环期任务领取",@"钓鱼一轮（实验）",@"渔获大作战（实验）",@"单角色战斗 · 技能冷却识别",@"从大世界打开活跃度并领取",@"从大世界打开邮件并领取",@"从大世界打开环期任务并领取",@"战斗 · 自动锁敌与技能（实验）"]];
     panel.accessoryView=menu;
     [panel addButtonWithTitle:@"运行所选任务"];
     [panel addButtonWithTitle:@"退出"];

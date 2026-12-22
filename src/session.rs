@@ -10,6 +10,7 @@ pub struct Session {
     direction: Option<i32>,
     controlled: bool,
     pub steps: usize,
+    middle_clicks: usize,
     pub last: Option<Plan>,
 }
 impl Session {
@@ -58,7 +59,7 @@ impl Session {
         {
             return Ok(Some(Action::Click(640, 274)));
         }
-        let a = decide(mode, p, self.steps, combo);
+        let a = decide(mode, p, self.steps - self.middle_clicks, combo);
         if a.is_some()
             && !matches!(mode, "combat" | "frenzy")
             && self.history.iter().any(|&v| same(v, p))
@@ -69,6 +70,9 @@ impl Session {
     }
     pub fn posted(&mut self, p: Plan, a: &Action) {
         self.steps += 1;
+        if matches!(a, Action::Middle) {
+            self.middle_clicks += 1;
+        }
         self.last = Some(p);
         if let Action::Hold(k, _) = a {
             self.direction = Some(*k);
@@ -117,6 +121,20 @@ mod tests {
         }
         assert!(s.action("daily", Plan::Claim(303, 549), b"a").is_err());
         assert!(s.confirm(Window { pid: 43, ..w }, b, 2800).is_err());
+    }
+    #[test]
+    fn middle_click_preserves_rotation_and_counts_for_freeze_checks() {
+        let mut state = Session::default();
+        state.posted(Plan::Fight, &Action::Middle);
+        assert_eq!(state.steps, 1);
+        let next = || state.action("combat", Plan::Fight, b"ea").unwrap();
+        assert_eq!(next(), Some(Action::Key(14)));
+        state.posted(Plan::Fight, &Action::Key(14));
+        state.posted(Plan::Fight, &Action::Middle);
+        assert_eq!(
+            state.action("combat", Plan::Fight, b"ea").unwrap(),
+            Some(Action::Click(640, 360))
+        );
     }
     #[test]
     fn unchanged_after_input() {

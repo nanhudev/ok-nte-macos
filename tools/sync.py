@@ -33,6 +33,15 @@ combat = parse("combat/CombatCheck.py")
 policy, = [c for c in combat.body if isinstance(c,ast.ClassDef) and c.name=="CombatDetectPolicy"]
 delay, = [ast.literal_eval(v.value) for v in policy.body if isinstance(v,ast.AnnAssign) and v.target.id=="uncertain_seconds"]
 emit("UNCERTAIN_MS","u64",round(delay*1000))
+target_box, = calls(method(combat, "find_target"), "box_of_screen")
+target_mask, = ast.literal_eval(assignment(combat, "_TARGET_MASK_REGIONS"))
+for key, rect in [("TARGET_ROI", [ast.literal_eval(v) for v in target_box.args]),
+                  ("TARGET_MASK", target_mask)]:
+    assert len(rect) == 4 and 0 <= rect[0] < rect[2] <= 1 and 0 <= rect[1] < rect[3] <= 1
+    emit(key, "[usize;4]", [round(v*n) for v,n in zip(rect, (1280,720,1280,720))])
+timeout, = [ast.literal_eval(n.value) for n in ast.walk(combat) if isinstance(n, ast.Assign)
+            and any(isinstance(t, ast.Attribute) and t.attr == "target_enemy_time_out" for t in n.targets)]
+emit("TARGET_TIMEOUT_MS", "u64", round(timeout * 1000))
 rgb = ast.literal_eval(assignment(combat,"enemy_health_color_red"))
 hsv = ast.literal_eval(assignment(combat,"enemy_health_hsv").args[0])
 emit("ENEMY", "[(u8,u8);3]", [rgb[c] for c in "rgb"])

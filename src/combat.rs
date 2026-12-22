@@ -1,13 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Single-character subset of BaseCombatTask.available and planner/core.py.
 use crate::{
-    templates::REGIONS,
+    templates::{Hit, REGIONS},
     vision::{Frame, ACTION_SCORES, H, SKILL, TEXT_WHITE, ULTIMATE, W},
 };
 #[derive(Debug, Default, Copy, Clone)]
-pub struct Ready(pub [bool; 2]);
+pub struct Ready {
+    pub skills: [bool; 2],
+    pub target: Option<Hit>,
+}
 pub fn readiness(f: &Frame) -> Ready {
-    let mut ready = Ready::default();
+    let mut ready = Ready {
+        target: crate::targeting::locate(f),
+        ..Default::default()
+    };
     for (slot, key) in ["box_skill", "box_ultimate"].iter().enumerate() {
         let Some(reg) = REGIONS.iter().find(|r| r.name == *key) else {
             continue;
@@ -32,7 +38,7 @@ pub fn readiness(f: &Frame) -> Ready {
                     .all(|(&v, (l, h))| (l..=h).contains(&v))
             })
             .count();
-        ready.0[slot] = (4..w * h / 2).contains(&lit)
+        ready.skills[slot] = (4..w * h / 2).contains(&lit)
     }
     ready
 }
@@ -45,11 +51,11 @@ impl Rotation {
     pub fn choose(&mut self, now: Ready) -> u8 {
         let mut best = 0;
         for i in 0..2 {
-            if !now.0[i] && !self.previous.0[i] {
+            if !now.skills[i] && !self.previous.skills[i] {
                 self.locked[i] = false
             }
-            if now.0[i]
-                && self.previous.0[i]
+            if now.skills[i]
+                && self.previous.skills[i]
                 && !self.locked[i]
                 && ACTION_SCORES[i + 1] > ACTION_SCORES[best]
             {
@@ -77,7 +83,7 @@ mod tests {
             f.rgba[(642 * W + x) * 4..(642 * W + x + 10) * 4].fill(255)
         }
         let ready = readiness(&f);
-        assert_eq!(ready.0, [true, true]);
+        assert_eq!(ready.skills, [true, true]);
         let mut rot = Rotation::default();
         assert_eq!(rot.choose(ready), b'a');
         assert_eq!(rot.choose(ready), ULTIMATE);
@@ -91,7 +97,7 @@ mod tests {
             y: 648. / 720.,
         });
         let cd = readiness(&f);
-        assert_eq!(cd.0, [true, false]);
+        assert_eq!(cd.skills, [true, false]);
         for _ in 0..2 {
             assert_eq!(rot.choose(cd), b'a')
         }

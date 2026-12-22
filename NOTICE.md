@@ -27,3 +27,8 @@ methods from a local reference checkout for comparison tests.
 The opt-in panel navigation in src/navigation.rs adapts BaseNTETask,
 BaseStaminaTask and DailyClaimTask. tools/sync.py reads the menu coordinates
 from src/scene/PositionMap.py and derives a mail icon descriptor.
+
+src/targeting.rs adapts the scan bounds, minimap mask, timeout and middle
+click from CombatCheck.find_target and target_enemy. It searches with the
+existing target descriptor from the upstream COCO annotation. Two-frame
+confirmation and the single outstanding click are local safeguards.

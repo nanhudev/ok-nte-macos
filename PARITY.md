@@ -22,7 +22,7 @@
 | AutoRewindCoinTask | 未移植 | 自动回溯 |
 | AutoShopExchangeTask | 未移植 | 商店兑换 |
 | FishFrenzyTask | E、W、Q 优先级和重新确认画面后点击 | 进入活动、连续运行和退出 |
-| CombatDetectionTestTask | 图片回放、血条和模板命中报告 | 实机连续采样统计 |
+| CombatDetectionTestTask | 图片回放、血条、动态目标标记和模板命中报告 | 实机连续采样统计 |
 | DebugCharTask | 未移植 | 角色调试 |
 | DailyClaimTask | 可选单条导航、活跃任务、宝箱标记、邮件及环期一键领取 | 环期整条路径、串联三项、处理奖励弹层及入账核实 |
 | GiftTask | 识别羁遇页 | 选人、礼物与赠送 |
@@ -31,7 +31,7 @@
 | FurnitureTask | 识别房屋和锁定状态 | 房屋选择和家具操作 |
 | CinemaDateTask | 队列配置 | 选人和约会 |
 | StoreTask | 队列配置 | 购物逻辑 |
-| AutoCombatTask | 普攻、固定轮换、单角色技能评分和冷却检测 | 换人、资源、反应、角色策略和实战 |
+| AutoCombatTask | 普攻、固定轮换、单角色技能评分、冷却检测及可选中键锁敌 | 实机锁敌、转向、换人、资源、反应、角色策略和实战 |
 | SoundTriggerTask | 未移植 | 游戏音频和闪避反击 |
 | SkipDialogTask | 跳过当前对话或按空格推进 | 后续确认、分支和消息 |
 | FastTravelTask | 选中目的地后核对地图、传送图标及文字 | 多语言配置与落地复核 |

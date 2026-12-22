@@ -17,7 +17,7 @@ pub struct Hit {
     pub score: f32,
 }
 impl Region {
-    fn score(&self, f: &Frame, x: usize, y: usize, w: usize, h: usize) -> f32 {
+    pub(crate) fn score(&self, f: &Frame, x: usize, y: usize, w: usize, h: usize) -> f32 {
         if x + w > W || y + h > H || h == 0 || w == 0 {
             return 0.0;
         }

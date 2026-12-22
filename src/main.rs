@@ -6,6 +6,7 @@ mod rhythm;
 mod routine;
 mod scenes;
 mod session;
+mod targeting;
 mod templates;
 mod vision;
 use std::{
@@ -139,6 +140,7 @@ fn read_frame(path: Option<&str>, read_only: bool) -> Result<(Window, Frame), St
 }
 #[derive(Debug, PartialEq)]
 enum Action {
+    Middle,
     Click(u16, u16),
     Key(i32),
     Hold(i32, u32),
@@ -194,15 +196,15 @@ extern "C" fn start_task(which: i32) -> i32 {
         7 => "pass",
         8 => "fish",
         9 => "frenzy",
-        10 => "combat",
+        10 | 14 => "combat",
         11 => "daily",
         12 => "mail",
         13 => "pass",
         _ => return -1,
     };
     if which == 0 {
-        return match scan(None) {
-            Ok((_, p)) => match p {
+        return match scan_mode(None, true, false, false) {
+            Ok((_, p, ready, _)) => match p {
                 Plan::Entry => 16,
                 Plan::Stop => 17,
                 Plan::Claimed(bits) => 100 + i32::from(bits),
@@ -210,6 +212,7 @@ extern "C" fn start_task(which: i32) -> i32 {
                 Plan::Claim(..) => 11,
                 Plan::Gift(..) => 12,
                 Plan::Mail(..) => 13,
+                Plan::Fight | Plan::Boss if ready.target.is_some() => 25,
                 Plan::Fight | Plan::Boss => 14,
                 Plan::Skip(..) | Plan::Advance => 18,
                 Plan::Travel(..) => 19,
@@ -228,17 +231,20 @@ extern "C" fn start_task(which: i32) -> i32 {
         "--execute".into(),
         "--background".into(),
         "--seconds=30".into(),
-        if which == 10 {
+        if matches!(which, 10 | 14) {
             "--combo=auto".into()
         } else {
             "--combo=a".into()
         },
     ];
-    if which >= 11 {
+    if (11..=13).contains(&which) {
         opts.push("--navigate".into())
+    } else if which == 14 {
+        opts.push("--lock-on".into())
     }
     match dispatch(opts) {
         Ok(()) => 0,
+        Err(e) if e == targeting::TIMEOUT => 26,
         Err(_) => -1,
     }
 }
@@ -246,7 +252,7 @@ fn dispatch(args: Vec<String>) -> Result<(), String> {
     let mode = args.first().map(String::as_str).unwrap_or("help");
     match mode {
         "help" | "--help" | "-h" => {
-            println!("nte-mac doctor | catalog | route-replay MODE FILE... | rhythm-replay MS=FILE... | routine [ID|-ID ...] | features FILE... | replay FILE... | inspect | daily | mail | combat | story | travel | fountain | pass | fish | frenzy\nLive modes observe once unless --execute. Optional --background, --navigate (daily/mail/pass), --seconds=1..300, --combo=aeaar or --combo=auto. Ctrl-C stops.");
+            println!("nte-mac doctor | catalog | route-replay MODE FILE... | rhythm-replay MS=FILE... | routine [ID|-ID ...] | features FILE... | replay FILE... | inspect | daily | mail | combat | story | travel | fountain | pass | fish | frenzy\nLive modes observe once unless --execute. Optional --background, --navigate (daily/mail/pass), --lock-on (combat only), --seconds=1..300, --combo=aeaar or --combo=auto. Ctrl-C stops.");
             return Ok(());
         }
         "route-replay" if args.len() > 2 => return navigation::replay(&args[1], &args[2..]),
@@ -259,7 +265,11 @@ fn dispatch(args: Vec<String>) -> Result<(), String> {
         "features" if args.len() > 1 => {
             for path in &args[1..] {
                 let (_, f) = read_frame(Some(path), true)?;
-                println!("Plan {:?}", f.plan());
+                let plan = f.plan();
+                println!("Plan {plan:?}");
+                if matches!(plan, Plan::Fight | Plan::Boss) {
+                    println!("Lock marker {:?}", targeting::locate(&f));
+                }
                 templates::report(&f);
             }
             return Ok(());
@@ -285,11 +295,13 @@ fn dispatch(args: Vec<String>) -> Result<(), String> {
     }
     let (mut execute, mut bg, mut seconds, mut combo) = (false, false, 30u64, "a");
     let mut navigate = false;
+    let mut lock_on = false;
     for opt in &args[1..] {
         match opt.as_str() {
             "--execute" => execute = true,
             "--background" => bg = true,
             "--navigate" => navigate = true,
+            "--lock-on" if mode == "combat" => lock_on = true,
             _ if opt.starts_with("--seconds=") => {
                 seconds = opt[10..].parse().map_err(|_| "Invalid seconds")?
             }
@@ -318,6 +330,7 @@ fn dispatch(args: Vec<String>) -> Result<(), String> {
     let limit = Duration::from_secs(seconds);
     let mut rotation = combat::Rotation::default();
     let mut state = session::Session::default();
+    let mut tracker = targeting::Tracker::default();
     let mut missing: Option<Instant> = None;
     while start.elapsed() < limit && unsafe { cancelled() } == 0 {
         let before = Instant::now();
@@ -333,8 +346,12 @@ fn dispatch(args: Vec<String>) -> Result<(), String> {
             combo.as_bytes()
         };
         println!("Observation {p:?}");
+        if matches!(p, Plan::Fight | Plan::Boss) {
+            println!("Lock marker {:?}", skills.target);
+        }
         if combo == "auto" {
-            println!("Skill flags {skills:?}, suggested key {}", auto[0] as char)
+            let key = auto[0] as char;
+            println!("Skills {:?}, suggested key {key}", skills.skills)
         }
         if !execute {
             return Ok(());
@@ -343,7 +360,22 @@ fn dispatch(args: Vec<String>) -> Result<(), String> {
             return Err("Protected screen".into());
         }
         state.check_frozen(signature)?;
-        let ready = state.confirm(w, p, start.elapsed().as_millis() as u64)?;
+        let ms = start.elapsed().as_millis() as u64;
+        let ready = state.confirm(w, p, ms)?;
+        let mut acquire = false;
+        if lock_on {
+            let decision = tracker.observe(p, ready, skills.target, ms)?;
+            if matches!(p, Plan::Fight | Plan::Boss) {
+                match decision {
+                    targeting::Decision::Wait => {
+                        thread::sleep(Duration::from_millis(95));
+                        continue;
+                    }
+                    targeting::Decision::Acquire => acquire = true,
+                    targeting::Decision::Attack => {}
+                }
+            }
+        }
         if mode == "combat" && state.steps > 0 && p == Plan::Unknown {
             if missing.get_or_insert_with(Instant::now).elapsed()
                 >= Duration::from_millis(vision::UNCERTAIN_MS)
@@ -372,7 +404,12 @@ fn dispatch(args: Vec<String>) -> Result<(), String> {
             None
         };
         let moving = nav.is_some();
-        let Some(action) = nav.or(state.action(mode, p, sequence)?) else {
+        let next = if acquire {
+            Some(Action::Middle)
+        } else {
+            nav.or(state.action(mode, p, sequence)?)
+        };
+        let Some(action) = next else {
             if mode == "fish" && matches!(p, Plan::Bar(_)) && state.steps > 0 {
                 thread::sleep(Duration::from_millis(30));
                 continue;
@@ -386,6 +423,7 @@ fn dispatch(args: Vec<String>) -> Result<(), String> {
             break;
         }
         let (x, y, k, t) = match action {
+            Action::Middle => (0.5, 0.5, -2, 42),
             Action::Key(k) => (0., 0., k, 42),
             Action::Hold(k, t) => (0., 0., k, t),
             Action::Click(x, y) => (x as f64 / W as f64, y as f64 / H as f64, -1, 42),
@@ -394,7 +432,9 @@ fn dispatch(args: Vec<String>) -> Result<(), String> {
             return Err("Focus, permission or geometry changed".into());
         }
         println!("Posted {action:?}. Delivery unverified.");
-        if combo == "auto" {
+        if acquire {
+            tracker.posted(start.elapsed().as_millis() as u64);
+        } else if combo == "auto" {
             rotation.sent(auto[0])
         }
         state.posted(p, &action);
@@ -404,6 +444,7 @@ fn dispatch(args: Vec<String>) -> Result<(), String> {
             break;
         }
         let delay = match mode {
+            "combat" if acquire => 300,
             "combat" => 130,
             "fish" if matches!(p, Plan::Bar(_)) => 25,
             "frenzy" => 100,
@@ -416,6 +457,9 @@ fn dispatch(args: Vec<String>) -> Result<(), String> {
             }
             thread::sleep(Duration::from_millis(5))
         }
+    }
+    if tracker.pending() {
+        return Err(targeting::TIMEOUT.into());
     }
     println!(
         "Stopped after {} inputs. Verify rewards in game.",
@@ -534,6 +578,19 @@ mod tests {
             ] {
                 assert_eq!(decide(mode, plan, 0, b"a"), None);
             }
+        }
+    }
+    #[test]
+    fn lock_on_is_a_combat_option_only() {
+        for mode in ["inspect", "mail", "daily", "fish", "story"] {
+            let result = dispatch(vec![mode.into(), "--lock-on".into()]);
+            assert_eq!(result.unwrap_err(), "Unknown flag");
+        }
+        if cfg!(feature = "inspect-only") {
+            let opts = ["combat", "--lock-on", "--execute"].map(String::from);
+            assert!(dispatch(opts.to_vec())
+                .unwrap_err()
+                .contains("only supports inspection"));
         }
     }
     #[test]
