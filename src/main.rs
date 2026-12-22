@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 mod combat;
 mod fishing;
+mod navigation;
 mod rhythm;
 mod routine;
 mod scenes;
@@ -53,15 +54,21 @@ extern "C" fn word(ctx: *mut c_void, text: *const c_char, x: f64, y: f64, conf: 
     lines.push(Word { text, x, y })
 }
 fn scan(path: Option<&str>) -> Result<(Window, Plan), String> {
-    scan_mode(path, true, false).map(|(w, p, ..)| (w, p))
+    scan_mode(path, true, false, false).map(|(w, p, ..)| (w, p))
 }
 fn scan_mode(
     path: Option<&str>,
     read_only: bool,
     fishing: bool,
+    navigate: bool,
 ) -> Result<(Window, Plan, combat::Ready, u64), String> {
     let (window, f) = read_frame(path, read_only)?;
     let plan = f.plan_in_session(fishing);
+    let plan = if navigate {
+        navigation::classify(&f, plan)
+    } else {
+        plan
+    };
     if path.is_none()
         && matches!(
             plan,
@@ -188,6 +195,9 @@ extern "C" fn start_task(which: i32) -> i32 {
         8 => "fish",
         9 => "frenzy",
         10 => "combat",
+        11 => "daily",
+        12 => "mail",
+        13 => "pass",
         _ => return -1,
     };
     if which == 0 {
@@ -213,7 +223,7 @@ extern "C" fn start_task(which: i32) -> i32 {
             Err(_) => -1,
         };
     }
-    match dispatch(vec![
+    let mut opts = vec![
         mode.into(),
         "--execute".into(),
         "--background".into(),
@@ -223,7 +233,11 @@ extern "C" fn start_task(which: i32) -> i32 {
         } else {
             "--combo=a".into()
         },
-    ]) {
+    ];
+    if which >= 11 {
+        opts.push("--navigate".into())
+    }
+    match dispatch(opts) {
         Ok(()) => 0,
         Err(_) => -1,
     }
@@ -232,9 +246,10 @@ fn dispatch(args: Vec<String>) -> Result<(), String> {
     let mode = args.first().map(String::as_str).unwrap_or("help");
     match mode {
         "help" | "--help" | "-h" => {
-            println!("nte-mac doctor | catalog | rhythm-replay MS=FILE... | routine [ID|-ID ...] | features FILE... | replay FILE... | inspect | daily | mail | combat | story | travel | fountain | pass | fish | frenzy\nLive modes observe once unless --execute. Optional --background, --seconds=1..300, --combo=aeaar or --combo=auto. Ctrl-C stops.");
+            println!("nte-mac doctor | catalog | route-replay MODE FILE... | rhythm-replay MS=FILE... | routine [ID|-ID ...] | features FILE... | replay FILE... | inspect | daily | mail | combat | story | travel | fountain | pass | fish | frenzy\nLive modes observe once unless --execute. Optional --background, --navigate (daily/mail/pass), --seconds=1..300, --combo=aeaar or --combo=auto. Ctrl-C stops.");
             return Ok(());
         }
+        "route-replay" if args.len() > 2 => return navigation::replay(&args[1], &args[2..]),
         "rhythm-replay" if args.len() > 1 => return rhythm::replay(&args[1..]),
         "routine" => return routine::preview(&args[1..]),
         "catalog" if args.len() == 1 => {
@@ -269,10 +284,12 @@ fn dispatch(args: Vec<String>) -> Result<(), String> {
         _ => return Err("Unknown mode or missing file. See --help".into()),
     }
     let (mut execute, mut bg, mut seconds, mut combo) = (false, false, 30u64, "a");
+    let mut navigate = false;
     for opt in &args[1..] {
         match opt.as_str() {
             "--execute" => execute = true,
             "--background" => bg = true,
+            "--navigate" => navigate = true,
             _ if opt.starts_with("--seconds=") => {
                 seconds = opt[10..].parse().map_err(|_| "Invalid seconds")?
             }
@@ -281,6 +298,7 @@ fn dispatch(args: Vec<String>) -> Result<(), String> {
         }
     }
     if !(1..=300).contains(&seconds)
+        || (navigate && !matches!(mode, "mail" | "daily" | "pass"))
         || combo.is_empty()
         || combo.len() > 64
         || (combo != "auto" && !combo.bytes().all(|b| b"aeqr".contains(&b)))
@@ -304,7 +322,7 @@ fn dispatch(args: Vec<String>) -> Result<(), String> {
     while start.elapsed() < limit && unsafe { cancelled() } == 0 {
         let before = Instant::now();
         let (w, p, skills, signature) =
-            scan_mode(None, !execute, mode == "fish" && state.steps > 0)?;
+            scan_mode(None, !execute, mode == "fish" && state.steps > 0, navigate)?;
         if execute && before.elapsed() > Duration::from_millis(1500) {
             return Err("Frame too old".into());
         }
@@ -348,7 +366,13 @@ fn dispatch(args: Vec<String>) -> Result<(), String> {
             thread::sleep(Duration::from_millis(160));
             continue;
         }
-        let Some(action) = state.action(mode, p, sequence)? else {
+        let nav = if navigate {
+            navigation::step(mode, state.last, p)
+        } else {
+            None
+        };
+        let moving = nav.is_some();
+        let Some(action) = nav.or(state.action(mode, p, sequence)?) else {
             if mode == "fish" && matches!(p, Plan::Bar(_)) && state.steps > 0 {
                 thread::sleep(Duration::from_millis(30));
                 continue;
@@ -356,7 +380,7 @@ fn dispatch(args: Vec<String>) -> Result<(), String> {
             if state.last.is_some() {
                 return Err("Scene changed. Check outcome in game.".into());
             }
-            break;
+            return Err("No action matched this page.".into());
         };
         if start.elapsed() >= limit || unsafe { cancelled() } != 0 {
             break;
@@ -374,7 +398,7 @@ fn dispatch(args: Vec<String>) -> Result<(), String> {
             rotation.sent(auto[0])
         }
         state.posted(p, &action);
-        if matches!(mode, "mail" | "travel" | "story" | "fountain" | "pass")
+        if !moving && matches!(mode, "mail" | "travel" | "story" | "fountain" | "pass")
             || mode == "daily" && state.steps >= 12
         {
             break;

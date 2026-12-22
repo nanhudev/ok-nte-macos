@@ -24,7 +24,7 @@
 | FishFrenzyTask | E、W、Q 优先级和重新确认画面后点击 | 进入活动、连续运行和退出 |
 | CombatDetectionTestTask | 图片回放、血条和模板命中报告 | 实机连续采样统计 |
 | DebugCharTask | 未移植 | 角色调试 |
-| DailyClaimTask | 当前页活跃任务、宝箱标记、邮件及环期一键领取 | 自动跨页、处理奖励弹层及入账核实 |
+| DailyClaimTask | 可选单条导航、活跃任务、宝箱标记、邮件及环期一键领取 | 环期整条路径、串联三项、处理奖励弹层及入账核实 |
 | GiftTask | 识别羁遇页 | 选人、礼物与赠送 |
 | CoffeeTask | 识别咖啡页 | 经营和领取 |
 | FountainTask | 在两个选项同时可见时选择签到 | 前往喷泉、次数复核和返回 |

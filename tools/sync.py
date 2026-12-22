@@ -128,5 +128,13 @@ emit("NOTE_RADIUS","[usize;2]",[const("DETECT_RADIUS_X"),const("DETECT_RADIUS_Y"
 emit("BRIGHTNESS","u16",const("BRIGHTNESS_THRESHOLD"))
 emit("RATIO","f64",const("DARK_RATIO_THRESHOLD"))
 emit("RETRIGGER","u64",round(const("RETRIGGER_INTERVAL")*1000))
+positions=parse("scene/PositionMap.py")
+for group,key,const_name in [("esc","mail","MAIL_MENU"),("f2","mission","PASS_MISSION")]:
+    cls,=[c for c in positions.body if isinstance(c,ast.ClassDef) and c.name.endswith("_"+group)]
+    xy=[round(ast.literal_eval(v)*s) for v,s in zip(assignment(cls,key).args,(1280,720))]
+    emit(const_name,"[u16;2]",xy)
+    if group=="esc":
+        file,_=annotation("esc_option")
+        signature(file,"MAIL_ICON",xy[0]-18,xy[1]-15,12,10)
 out.write_text("\n".join(lines)+"\n")
 subprocess.run(["rustfmt",str(out)],check=True)

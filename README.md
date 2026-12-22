@@ -1,4 +1,4 @@
-# NTE Mac · 0.1.0-alpha.3
+# NTE Mac · 0.1.0-alpha.4-dev
 
 [ok-nte](https://github.com/BnanZ0/ok-nte) 的非官方 macOS 移植。Rust 负责识别、决策和执行边界，Objective-C 负责连接 Apple 框架。当前为实验性源码预览，**尚未在真实游戏中验证后台输入或奖励到账**。请勿无人值守运行。
 
@@ -58,9 +58,14 @@ target/release/nte-mac doctor
 target/release/nte-mac inspect
 target/release/nte-mac replay /path/to/fixture.png
 target/release/nte-mac daily
+target/release/nte-mac daily --navigate
 target/release/nte-mac combat --combo=aeaarq --seconds=15
 target/release/nte-mac combat --combo=auto
 ```
+
+daily、mail、pass 可以选用 --navigate。程序先检查队伍、血量和退出图标，再尝试 F1、Esc 或 F2。每个导航步骤最多尝试一次，切页后需要重新识别。仅在明确选择带导航的模式并开启输入时执行。没有自动登录或购买。环期页出现购买文字可能触发保守停止。
+
+使用 route-replay daily world.png guide.png activity.png 或 route-replay mail world.png menu.png inbox.png 回放已稳定的场景序列。仅检查像素和预计操作，忽略 OCR，不发送输入。回放未模拟真实客户端时延。
 
 routine 仅预览队列。参数按顺序指定任务，前缀 - 表示关闭，未列出的项目按上游规则补入。rhythm-replay 仅读取按毫秒升序排列的演奏帧，输出可能的按键，不发送输入。features 显示各个区域的匹配位置和相关系数。
 
@@ -87,7 +92,7 @@ cargo test --release --locked -- --include-ignored
 
 | 项目 | 结果 |
 | --- | --- |
-| 本地发布构建 | 普通版和只读版各通过 23 项测试，含 144 组体力、5,418 组控条、2,048 组队列差分，68 张上游图片、118 个标注自匹配和 10 万次交替状态测试 |
+| 本地发布构建 | 普通版和只读版各通过 25 项测试，含 144 组体力、5,418 组控条、2,048 组队列差分，68 张上游图片、118 个标注自匹配和 10 万次交替状态测试 |
 | 离线回放 | 测试环境中 Vision 不可用，使用图像特征。文字停止条件另外用模拟 OCR 数据验证 |
 | 实机捕获 | 开发版在普通窗口失焦时捕获 1920×1249 画面，Vision 返回 9 行结果。识别行数不能衡量识别准确率 |
 | 全屏与最小化 | 另一个桌面上的不可见全屏窗口曾返回 ScreenCaptureKit 错误 -3811。建议使用普通窗口 |

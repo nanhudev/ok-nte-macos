@@ -19,6 +19,10 @@ pub enum Plan {
     Claimed(u8),
     Unknown,
     Guide,
+    ActivityTab(u16, u16),
+    World,
+    MailMenu,
+    PassTab,
     Daily,
     Claim(u16, u16),
     Gift(u16, u16),
@@ -117,7 +121,13 @@ impl Frame {
         false
     }
     // Match compact title signatures, including a vertical window-title inset.
-    fn signature(&self, sig: &[u8], cols: usize, x: usize, rows: std::ops::Range<usize>) -> bool {
+    pub(crate) fn signature(
+        &self,
+        sig: &[u8],
+        cols: usize,
+        x: usize,
+        rows: std::ops::Range<usize>,
+    ) -> bool {
         for y in rows {
             for x0 in x - 3..=x + 3 {
                 let mut sum = 0;

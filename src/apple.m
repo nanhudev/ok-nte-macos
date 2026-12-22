@@ -261,9 +261,9 @@ int cancelled(void) {return interrupted || atomic_load(&stopFlag);}
 static void menu(void){
     NSAlert *panel=[NSAlert new];
     panel.messageText=@"NTE Mac · Alpha";
-    panel.informativeText=@"屏幕录制、辅助功能均已通过。请先在游戏中打开相应页面。除只读识别外均会尝试向异环发送输入，最长 30 秒。存在误操作和账号风险。";
+    panel.informativeText=@"屏幕录制、辅助功能均已通过。可从大世界开始导航，其余模式请先打开对应页面。除只读识别外均会尝试向异环发送输入，最长 30 秒。存在误操作和账号风险。";
     NSPopUpButton *menu=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,280,28) pullsDown:NO];
-    [menu addItemsWithTitles:@[@"只读识别",@"领取当前页活跃奖励",@"领取全部邮件附件",@"战斗普攻",@"跳过当前对话",@"传送至选中地点",@"喷泉签到选项",@"环期任务领取",@"钓鱼一轮（实验）",@"渔获大作战（实验）",@"单角色战斗 · 技能冷却识别"]];
+    [menu addItemsWithTitles:@[@"只读识别",@"领取当前页活跃奖励",@"领取全部邮件附件",@"战斗普攻",@"跳过当前对话",@"传送至选中地点",@"喷泉签到选项",@"环期任务领取",@"钓鱼一轮（实验）",@"渔获大作战（实验）",@"单角色战斗 · 技能冷却识别",@"从大世界打开活跃度并领取",@"从大世界打开邮件并领取",@"从大世界打开环期任务并领取"]];
     panel.accessoryView=menu;
     [panel addButtonWithTitle:@"运行所选任务"];
     [panel addButtonWithTitle:@"退出"];

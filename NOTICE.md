@@ -23,3 +23,7 @@ adapt SkipDialogTask, FastTravelTask, FountainTask, FishFrenzyTask, FishingTask,
 RhythmTask, DailyRoutineTask, BaseCombatTask and the default planner scores.
 tools/fishing_parity.py and tools/routine_parity.py select reviewed Python
 methods from a local reference checkout for comparison tests.
+
+The opt-in panel navigation in src/navigation.rs adapts BaseNTETask,
+BaseStaminaTask and DailyClaimTask. tools/sync.py reads the menu coordinates
+from src/scene/PositionMap.py and derives a mail icon descriptor.
