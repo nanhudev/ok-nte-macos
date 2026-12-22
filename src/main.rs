@@ -89,11 +89,7 @@ fn scan_mode(
     } else {
         combat::Ready::default()
     };
-    let signature = if read_only {
-        0
-    } else {
-        f.signature_hash()
-    };
+    let signature = if read_only { 0 } else { f.signature_hash() };
     Ok((window, plan, ready, signature))
 }
 fn read_frame(path: Option<&str>, read_only: bool) -> Result<(Window, Frame), String> {
