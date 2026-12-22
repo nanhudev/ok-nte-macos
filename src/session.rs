@@ -14,6 +14,9 @@ pub struct Session {
     pub last: Option<Plan>,
 }
 impl Session {
+    pub fn changed(&self, signature: u64) -> bool {
+        self.signature != Some(signature)
+    }
     pub fn check_frozen(&mut self, signature: u64) -> Result<(), String> {
         if self.signature.replace(signature) == Some(signature) && self.steps > 0 {
             self.unchanged = self.unchanged.saturating_add(1);
@@ -139,8 +142,11 @@ mod tests {
     #[test]
     fn unchanged_after_input() {
         let mut state = Session::default();
+        assert!(state.changed(1));
         for _ in 0..10 {
-            state.check_frozen(1).unwrap()
+            state.check_frozen(1).unwrap();
+            assert!(!state.changed(1));
+            assert!(state.changed(2));
         }
         state.posted(Plan::Fight, &Action::Key(14));
         state.check_frozen(1).unwrap();

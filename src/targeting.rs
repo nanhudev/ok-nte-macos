@@ -159,6 +159,24 @@ mod tests {
         assert_eq!(t.observe(boss, false, mark(310), 5000).unwrap(), Wait);
     }
     #[test]
+    fn repeated_capture_cannot_confirm_attack_or_mid_click() {
+        let mut tracker = Tracker::default();
+        let mut state = crate::session::Session::default();
+        let w = crate::Window::default();
+        let mut tick = |ms, hash, marker| {
+            let fresh = state.changed(hash);
+            state.check_frozen(hash).unwrap();
+            let p = Plan::Boss;
+            let ready = state.confirm(w, p, ms).unwrap();
+            tracker.observe(p, ready && fresh, marker, ms).unwrap()
+        };
+        assert_eq!(tick(0, 1, None), Wait);
+        assert_eq!(tick(200, 1, None), Wait);
+        assert_eq!(tick(400, 2, mark(250)), Wait);
+        assert_eq!(tick(600, 2, mark(250)), Wait);
+        assert_eq!(tick(800, 3, mark(252)), Attack);
+    }
+    #[test]
     fn missing_marker_times_out_without_retry() {
         let mut t = Tracker::default();
         t.posted(5);
@@ -200,13 +218,14 @@ mod tests {
             let found = locate(&boss).expect("Boss belt target");
             assert_eq!((found.x, found.y), (634, 447));
         }
+        let night = locate(&load("tests/images/03.png")).expect("target on dark enemy");
+        assert_eq!((night.x, night.y), (617, 338));
         let mut hits = Vec::new();
         for name in [
             "ok_templates/31.png",
             "ok_templates/37.png",
             "ok_templates/43.png",
             "ok_templates/47.png",
-            "tests/images/03.png",
         ] {
             if let Some(hit) = locate(&load(name)) {
                 hits.push((name, hit));

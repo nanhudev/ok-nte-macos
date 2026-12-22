@@ -374,12 +374,13 @@ fn dispatch(args: Vec<String>) -> Result<(), String> {
         if matches!(p, Plan::Stop | Plan::Entry) {
             return Err("Protected screen".into());
         }
+        let fresh = state.changed(signature);
         state.check_frozen(signature)?;
         let ms = start.elapsed().as_millis() as u64;
         let ready = state.confirm(w, p, ms)?;
         let mut acquire = false;
         if lock_on {
-            let decision = tracker.observe(p, ready, skills.target, ms)?;
+            let decision = tracker.observe(p, ready && fresh, skills.target, ms)?;
             if matches!(p, Plan::Fight | Plan::Boss) {
                 match decision {
                     targeting::Decision::Wait => {

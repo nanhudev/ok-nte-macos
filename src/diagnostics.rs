@@ -103,6 +103,23 @@ pub fn run(args: &[String]) -> Result<(), String> {
 mod tests {
     use super::*;
     #[test]
+    #[ignore = "requires the pinned ok-nte checkout"]
+    fn reference_lock_and_bar_counters() {
+        let base = std::path::PathBuf::from(std::env::var_os("NTE_UPSTREAM").unwrap());
+        let mut stats = Stats::default();
+        let w = Window {
+            wid: 2,
+            ..Default::default()
+        };
+        for i in [2, 12, 47] {
+            let path = base.join(format!("ok_templates/{i}.png"));
+            let frame = crate::pixels(path.to_str().unwrap()).unwrap();
+            stats.record(w, &frame).unwrap();
+        }
+        assert_eq!((stats.rounds, stats.bars, stats.fights), (3, 3, 3));
+        assert_eq!((stats.markers, stats.repeats), (2, 0));
+    }
+    #[test]
     fn rejects_control_flags_before_capture() {
         for opt in [
             "--execute",
