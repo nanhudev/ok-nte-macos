@@ -1,0 +1,28 @@
+name: macOS tests
+on:
+  push:
+    branches: [main, dev/combat-lock-on]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  offline:
+    name: Build and replay on macOS
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Fetch pinned public reference for the replay tests
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: BnanZ0/ok-nte
+          ref: 9b2db22cfd4dec40b4b63f0968ecd873e27ff9f2
+          path: target/upstream
+          persist-credentials: false
+      - name: Test both builds and verify bundles without live input
+        env:
+          NTE_UPSTREAM: target/upstream
+        run: bash tools/verify.sh
