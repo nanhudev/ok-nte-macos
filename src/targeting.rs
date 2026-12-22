@@ -172,11 +172,7 @@ mod tests {
     #[ignore = "requires the pinned ok-nte checkout"]
     fn moving_target_and_minimap() {
         let base = std::path::PathBuf::from(std::env::var_os("NTE_UPSTREAM").unwrap());
-        let load = |name: &str| {
-            crate::read_frame(Some(base.join(name).to_str().unwrap()), true)
-                .unwrap()
-                .1
-        };
+        let load = |name: &str| crate::pixels(base.join(name).to_str().unwrap()).unwrap();
         let mut f = load("ok_templates/12.png");
         let hit = locate(&f).expect("annotated target");
         assert_eq!((hit.x, hit.y), (559, 329));
@@ -197,17 +193,25 @@ mod tests {
             f.rgba[4 * (j * W + 554)..4 * (j * W + 564)].fill(0);
         }
         assert!(locate(&f).is_none());
+        // The two Boss files are copies of one image. The diamond is on
+        // the belt, independent of the original descriptor's source frame.
+        for name in ["ok_templates/2.png", "tests/images/04.png"] {
+            let boss = load(name);
+            let found = locate(&boss).expect("Boss belt target");
+            assert_eq!((found.x, found.y), (634, 447));
+        }
+        let mut hits = Vec::new();
         for name in [
-            "ok_templates/2.png",
             "ok_templates/31.png",
             "ok_templates/37.png",
             "ok_templates/43.png",
             "ok_templates/47.png",
             "tests/images/03.png",
-            "tests/images/04.png",
         ] {
-            let found = locate(&load(name));
-            assert!(found.is_none(), "{name}: {found:?}");
+            if let Some(hit) = locate(&load(name)) {
+                hits.push((name, hit));
+            }
         }
+        assert!(hits.is_empty(), "{hits:?}");
     }
 }

@@ -22,7 +22,7 @@
 | AutoRewindCoinTask | 未移植 | 自动回溯 |
 | AutoShopExchangeTask | 未移植 | 商店兑换 |
 | FishFrenzyTask | E、W、Q 优先级和重新确认画面后点击 | 进入活动、连续运行和退出 |
-| CombatDetectionTestTask | 图片回放、血条、动态目标标记和模板命中报告 | 实机连续采样统计 |
+| CombatDetectionTestTask | 图片回放、模板报告、Lv 文字、血条与目标标记连续只读统计 | 实机命中率和不同分辨率的验证 |
 | DebugCharTask | 未移植 | 角色调试 |
 | DailyClaimTask | 可选单条导航、活跃任务、宝箱标记、邮件及环期一键领取 | 环期整条路径、串联三项、处理奖励弹层及入账核实 |
 | GiftTask | 识别羁遇页 | 选人、礼物与赠送 |

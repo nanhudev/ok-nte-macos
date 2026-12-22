@@ -32,3 +32,7 @@ src/targeting.rs adapts the scan bounds, minimap mask, timeout and middle
 click from CombatCheck.find_target and target_enemy. It searches with the
 existing target descriptor from the upstream COCO annotation. Two-frame
 confirmation and the single outstanding click are local safeguards.
+
+src/diagnostics.rs adapts the sampling interval and separate signal counts
+of src/tasks/debug/CombatDetectionTestTask.py. It uses Apple Vision for Lv
+text and the existing Rust bar and target detectors.

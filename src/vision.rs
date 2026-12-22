@@ -339,14 +339,25 @@ impl Frame {
                 return Bar(bar);
             }
         }
-        let player = self.bar(619..706, 455..810, 30, 235, white);
-        if player && self.bar(32..99, 330..930, 110, 520, red) {
-            return Boss;
-        }
-        if player && self.bar(90..575, 125..1150, 49, 103, red) {
-            return Fight;
+        if self.bar(619..706, 455..810, 30, 235, white) {
+            return self.enemy_bar().unwrap_or(Unknown);
         }
         Unknown
+    }
+    pub fn enemy_bar(&self) -> Option<Plan> {
+        if self.bar(32..99, 330..930, 110, 520, red) {
+            return Some(Plan::Boss);
+        }
+        if self.bar(90..575, 125..1150, 49, 103, red) {
+            return Some(Plan::Fight);
+        }
+        None
+    }
+    pub fn signature_hash(&self) -> u64 {
+        self.rgba
+            .iter()
+            .step_by(397)
+            .fold(0u64, |h, &v| h.rotate_left(7).wrapping_add(v as u64))
     }
 }
 

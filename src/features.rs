@@ -3,6 +3,7 @@ pub const UNCERTAIN_MS: u64 = 500;
 pub const TARGET_ROI: [usize; 4] = [108, 95, 1156, 626];
 pub const TARGET_MASK: [usize; 4] = [26, 12, 186, 173];
 pub const TARGET_TIMEOUT_MS: u64 = 2000;
+pub const SAMPLE_MS: u64 = 250;
 pub const ENEMY: [(u8, u8); 3] = [(210, 255), (20, 80), (20, 100)];
 pub const MIN_SAT: u32 = 190;
 pub const SKILL: u8 = b'e';

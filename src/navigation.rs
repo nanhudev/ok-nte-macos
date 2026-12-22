@@ -56,8 +56,7 @@ pub fn replay(mode: &str, files: &[String]) -> Result<(), String> {
     }
     let mut state = crate::session::Session::default();
     for (i, path) in files.iter().enumerate() {
-        let (_, mut f) = crate::read_frame(Some(path), true)?;
-        f.words.clear(); // Deterministic pixels only, independent of Vision availability.
+        let f = crate::pixels(path)?;
         let p = classify(&f, f.plan());
         let nav = step(mode, state.last, p);
         let moving = nav.is_some();
@@ -110,10 +109,8 @@ mod tests {
         let base = std::path::PathBuf::from(std::env::var_os("NTE_UPSTREAM").unwrap())
             .join("ok_templates");
         let fixture = |n: u8| {
-            let (_, mut f) =
-                crate::read_frame(Some(base.join(format!("{n}.png")).to_str().unwrap()), true)
-                    .unwrap();
-            f.words.clear();
+            let path = base.join(format!("{n}.png"));
+            let mut f = crate::pixels(path.to_str().unwrap()).unwrap();
             let p = classify(&f, f.plan());
             f.words.push(crate::Word {
                 text: "登录".into(),

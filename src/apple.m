@@ -32,6 +32,9 @@ int permissions(void) {
 // One GUI job at a time. Set summaries only on the calling worker, never
 // from a callback which may arrive after a timeout. No text or pixels persist.
 static NSString *summary;
+void combat_report(const char *text) {
+    summary=[NSString stringWithUTF8String:text];
+}
 static SCWindow *resolve(BOOL readOnly) {
     dispatch_semaphore_t done=dispatch_semaphore_create(0);
     __block SCWindow *found=nil;
@@ -135,6 +138,10 @@ int observe(const char *path,int readOnly,Window *target,uint8_t *pixels,Report 
             summary=[summary stringByAppendingFormat:@" 截图 %zu×%zu，亮度跨度 %d。",width,height,hi-lo];
             if(hi-lo<8){CGImageRelease(image);summary=[summary stringByAppendingString:@" 疑似空帧，已停止。"];return -5;}
         }
+        if(!report) {
+            CGImageRelease(image);
+            return path && readOnly ? 0 : -1;
+        }
         VNRecognizeTextRequest *request=[VNRecognizeTextRequest new];
         request.recognitionLanguages=@[@"zh-Hans",@"en-US"];
         request.recognitionLevel=VNRequestTextRecognitionLevelAccurate;
@@ -228,6 +235,7 @@ int cancelled(void) {return interrupted || atomic_load(&stopFlag);}
     NSAlert *progress=[NSAlert new];
     progress.messageText=@"NTE Mac · 实验模式";
     progress.informativeText=mode?@"正在检查游戏窗口，最多运行 30 秒。":@"正在只读识别游戏窗口。";
+    if(mode==15)progress.informativeText=@"正在只读采样战斗画面，10 秒后显示报告。";
     NSButton *stop=[progress addButtonWithTitle:@"停止"];
     stop.target=self;
     stop.action=@selector(stop:);
@@ -236,6 +244,11 @@ int cancelled(void) {return interrupted || atomic_load(&stopFlag);}
         status=start_task(mode);
         dispatch_async(dispatch_get_main_queue(),^{
             self.running=NO;
+            if(status==27) {
+                progress.informativeText=@"战斗诊断报告 · 只读";
+                if(!cancelled())[NSApp stopModal];
+                return;
+            }
             if(cancelled())return;
             [NSApp stopModal];
             NSDictionary *labels=@{@10:@"活跃度页",@11:@"检测到可领任务",@12:@"检测到候选宝箱",@13:@"检测到邮件领取按钮",@14:@"检测到战斗，未确认锁敌",@15:@"未识别到可执行场景",@16:@"游戏入口，未操作",@17:@"当前页面已停止操作",@18:@"剧情对话",@19:@"地图传送",@20:@"喷泉签到",@21:@"环期领取",@22:@"钓鱼",@23:@"渔获大作战",@24:@"识别到其他任务面板，未执行",@25:@"检测到战斗和锁定标记",@26:@"未能确认锁敌，已停止。请检查中键绑定和游戏画面。"};
@@ -264,9 +277,9 @@ int cancelled(void) {return interrupted || atomic_load(&stopFlag);}
 static void menu(void){
     NSAlert *panel=[NSAlert new];
     panel.messageText=@"NTE Mac · Alpha";
-    panel.informativeText=@"屏幕录制、辅助功能均已通过。可从大世界开始导航，其余模式请先打开对应页面。除只读识别外均会尝试向异环发送输入，最长 30 秒。存在误操作和账号风险。";
+    panel.informativeText=@"屏幕录制、辅助功能均已通过。可从大世界开始导航，其余模式请先打开对应页面。除只读识别和战斗诊断外均会尝试向异环发送输入，最长 30 秒。存在误操作和账号风险。";
     NSPopUpButton *menu=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,280,28) pullsDown:NO];
-    [menu addItemsWithTitles:@[@"只读识别",@"领取当前页活跃奖励",@"领取全部邮件附件",@"战斗普攻",@"跳过当前对话",@"传送至选中地点",@"喷泉签到选项",@"环期任务领取",@"钓鱼一轮（实验）",@"渔获大作战（实验）",@"单角色战斗 · 技能冷却识别",@"从大世界打开活跃度并领取",@"从大世界打开邮件并领取",@"从大世界打开环期任务并领取",@"战斗 · 自动锁敌与技能（实验）"]];
+    [menu addItemsWithTitles:@[@"只读识别",@"领取当前页活跃奖励",@"领取全部邮件附件",@"战斗普攻",@"跳过当前对话",@"传送至选中地点",@"喷泉签到选项",@"环期任务领取",@"钓鱼一轮（实验）",@"渔获大作战（实验）",@"单角色战斗 · 技能冷却识别",@"从大世界打开活跃度并领取",@"从大世界打开邮件并领取",@"从大世界打开环期任务并领取",@"战斗 · 自动锁敌与技能（实验）",@"战斗诊断 · 只读 10 秒"]];
     panel.accessoryView=menu;
     [panel addButtonWithTitle:@"运行所选任务"];
     [panel addButtonWithTitle:@"退出"];
@@ -326,8 +339,11 @@ int app_panel(void) {
         panel.messageText=@"NTE Mac 只读诊断";
         panel.informativeText=[NSString stringWithFormat:@"%@\n录屏权限%@。仅识别游戏，不保存画面，不操作游戏。",gameGeometry(),mask?@"已通过":@"未通过"];
         [panel addButtonWithTitle:mask?@"只读识别":@"申请录屏权限"];
+        if(mask)[panel addButtonWithTitle:@"战斗诊断 10 秒"];
         [panel addButtonWithTitle:@"关闭"];
-        if([panel runModal]==NSAlertFirstButtonReturn) {
+        NSModalResponse response=[panel runModal];
+        if(mask && response==NSAlertSecondButtonReturn) [[NTEControl new] runTask:15];
+        if(response==NSAlertFirstButtonReturn) {
             if(mask) [[NTEControl new] runTask:0];
             else CGRequestScreenCaptureAccess();
         }
@@ -337,8 +353,11 @@ int app_panel(void) {
             NSAlert *a=[NSAlert new];
             a.messageText=@"仅录屏权限有效";
             [a addButtonWithTitle:@"只读识别"];
+            [a addButtonWithTitle:@"战斗诊断 10 秒"];
             [a addButtonWithTitle:@"检查权限"];
-            if([a runModal]==NSAlertFirstButtonReturn) [[NTEControl new] runTask:0];
+            NSModalResponse response=[a runModal];
+            if(response==NSAlertFirstButtonReturn) [[NTEControl new] runTask:0];
+            else if(response==NSAlertSecondButtonReturn) [[NTEControl new] runTask:15];
             else showPermissions();
         } else showPermissions();
 #endif

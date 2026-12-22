@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 mod combat;
+mod diagnostics;
 mod fishing;
 mod navigation;
 mod rhythm;
@@ -29,6 +30,7 @@ struct Window {
 }
 extern "C" {
     fn handle_interrupts();
+    fn combat_report(text: *const c_char);
     fn permissions() -> i32;
     fn app_panel() -> i32;
     fn cancelled() -> i32;
@@ -37,7 +39,7 @@ extern "C" {
         read_only: i32,
         window: *mut Window,
         pixels: *mut u8,
-        cb: extern "C" fn(*mut c_void, *const c_char, f64, f64, f32),
+        cb: Option<extern "C" fn(*mut c_void, *const c_char, f64, f64, f32)>,
         ctx: *mut c_void,
     ) -> i32;
     fn send_action(w: Window, x: f64, y: f64, key: i32, bg: i32, hold: u32) -> i32;
@@ -90,14 +92,18 @@ fn scan_mode(
     let signature = if read_only {
         0
     } else {
-        f.rgba
-            .iter()
-            .step_by(397)
-            .fold(0u64, |h, &v| h.rotate_left(7).wrapping_add(v as u64))
+        f.signature_hash()
     };
     Ok((window, plan, ready, signature))
 }
 fn read_frame(path: Option<&str>, read_only: bool) -> Result<(Window, Frame), String> {
+    decode(path, read_only, true)
+}
+// Pixel-only fixtures never request a live window or invoke Vision.
+fn pixels(path: &str) -> Result<Frame, String> {
+    decode(Some(path), true, false).map(|(_, f)| f)
+}
+fn decode(path: Option<&str>, read_only: bool, ocr: bool) -> Result<(Window, Frame), String> {
     let mut f = Frame::new();
     let mut window = Window::default();
     let p = path
@@ -110,7 +116,7 @@ fn read_frame(path: Option<&str>, read_only: bool) -> Result<(Window, Frame), St
             i32::from(read_only),
             &mut window,
             f.rgba.as_mut_ptr(),
-            word,
+            if ocr || p.is_none() { Some(word) } else { None },
             ptr::addr_of_mut!(f.words).cast(),
         )
     };
@@ -185,6 +191,14 @@ fn run() -> Result<(), String> {
 }
 #[no_mangle]
 extern "C" fn start_task(which: i32) -> i32 {
+    if which == 15 {
+        let message = diagnostics::sample(10).unwrap_or_else(|e| e);
+        let Ok(report) = CString::new(message) else {
+            return -1;
+        };
+        unsafe { combat_report(report.as_ptr()) }
+        return 27;
+    }
     let mode = match which {
         0 => "inspect",
         1 => "daily",
@@ -252,9 +266,10 @@ fn dispatch(args: Vec<String>) -> Result<(), String> {
     let mode = args.first().map(String::as_str).unwrap_or("help");
     match mode {
         "help" | "--help" | "-h" => {
-            println!("nte-mac doctor | catalog | route-replay MODE FILE... | rhythm-replay MS=FILE... | routine [ID|-ID ...] | features FILE... | replay FILE... | inspect | daily | mail | combat | story | travel | fountain | pass | fish | frenzy\nLive modes observe once unless --execute. Optional --background, --navigate (daily/mail/pass), --lock-on (combat only), --seconds=1..300, --combo=aeaar or --combo=auto. Ctrl-C stops.");
+            println!("nte-mac doctor | combat-check [--seconds=1..300] | catalog | route-replay MODE FILE... | rhythm-replay MS=FILE... | routine [ID|-ID ...] | features FILE... | replay FILE... | inspect | daily | mail | combat | story | travel | fountain | pass | fish | frenzy\nLive modes observe once unless --execute. Optional --background, --navigate (daily/mail/pass), --lock-on (combat only), --seconds=1..300, --combo=aeaar or --combo=auto. Ctrl-C stops.");
             return Ok(());
         }
+        "combat-check" => return diagnostics::run(&args[1..]),
         "route-replay" if args.len() > 2 => return navigation::replay(&args[1], &args[2..]),
         "rhythm-replay" if args.len() > 1 => return rhythm::replay(&args[1..]),
         "routine" => return routine::preview(&args[1..]),
@@ -620,7 +635,7 @@ mod replay_tests {
     #[ignore = "requires the pinned upstream checkout in NTE_UPSTREAM"]
     fn claimed_milestones() {
         let file = PathBuf::from(env::var_os("NTE_UPSTREAM").unwrap()).join("ok_templates/9.png");
-        let (_, mut f) = read_frame(Some(file.to_str().unwrap()), true).unwrap();
+        let mut f = pixels(file.to_str().unwrap()).unwrap();
         // Remove the mission cards from the reference to expose the reward track.
         f.rgba[350 * W * 4..].fill(0);
         f.words.clear();
@@ -650,12 +665,8 @@ mod replay_tests {
                 continue;
             }
             count += 1;
-            let (_, mut frame) = read_frame(
-                Some(base.join("ok_templates").join(&file).to_str().unwrap()),
-                true,
-            )
-            .unwrap();
-            frame.words.clear();
+            let path = base.join("ok_templates").join(&file);
+            let mut frame = pixels(path.to_str().unwrap()).unwrap();
             let p = frame.plan();
             for region in templates::REGIONS
                 .iter()
