@@ -15,3 +15,11 @@ derive from src/config.py, BaseStaminaTask, CombatCheck, DailyClaimTask, BaseNTE
 ok_templates/coco_annotations.json with its referenced panels. tools/parity.py
 compares against the two pinned upstream stamina methods. No full screenshots
 are included.
+
+In alpha.3, tools/catalog.py derives the region index, contrast descriptors
+and registered task names from the same upstream revision. The routines in
+src/scenes.rs, src/fishing.rs, src/rhythm.rs, src/routine.rs and src/combat.rs
+adapt SkipDialogTask, FastTravelTask, FountainTask, FishFrenzyTask, FishingTask,
+RhythmTask, DailyRoutineTask, BaseCombatTask and the default planner scores.
+tools/fishing_parity.py and tools/routine_parity.py select reviewed Python
+methods from a local reference checkout for comparison tests.

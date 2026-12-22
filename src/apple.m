@@ -5,6 +5,7 @@
 #import <Vision/Vision.h>
 #import <ImageIO/ImageIO.h>
 #import <unistd.h>
+#import <signal.h>
 
 typedef struct {
     uint32_t wid;
@@ -155,8 +156,8 @@ int observe(const char *path,int readOnly,Window *target,uint8_t *pixels,Report 
     }
 }
 #ifdef NTE_INSPECT_ONLY
-int send_action(Window w,double x,double y,int key,int background) {
-    (void)w;(void)x;(void)y;(void)key;(void)background;
+int send_action(Window w,double x,double y,int key,int background,uint32_t hold) {
+    (void)w;(void)x;(void)y;(void)key;(void)background;(void)hold;
     return 0;
 }
 #else
@@ -172,7 +173,7 @@ static BOOL valid(Window w,int background) {
     return CGRectEqualToRect(frame,CGRectMake(w.x,w.y,w.w,w.h));
 }
 // -1 = left click. Only post to the verified PID, never to the global HID stream.
-int send_action(Window w,double x,double y,int key,int background) {
+int send_action(Window w,double x,double y,int key,int background,uint32_t hold) {
     @autoreleasepool {
         if(!valid(w,background)) return 0;
         CGPoint p=CGPointMake(w.x+x*w.w,w.y+y*w.h);
@@ -187,7 +188,9 @@ int send_action(Window w,double x,double y,int key,int background) {
         if(cancelled() || !valid(w,background) || !down||!up){if(down) CFRelease(down); if(up) CFRelease(up);return 0;}
         CGEventSetFlags(down,0);CGEventSetFlags(up,0);
         CGEventPostToPid(w.pid,down);
-        usleep(42000);
+        for(uint32_t n=MIN(hold,200u);n&&!cancelled();){
+            uint32_t step=MIN(n,5u);usleep(step*1000);n-=step;
+        }
         CGEventPostToPid(w.pid,up);
         CFRelease(down); CFRelease(up);
         return 1;
@@ -199,7 +202,13 @@ int send_action(Window w,double x,double y,int key,int background) {
 #import <stdatomic.h>
 extern int start_task(int mode);
 static atomic_bool stopFlag=false;
-int cancelled(void) {return atomic_load(&stopFlag);}
+static volatile sig_atomic_t interrupted;
+static void requestStop(int sig) {(void)sig;interrupted=1;}
+void handle_interrupts(void) {
+    signal(SIGINT,requestStop);
+    signal(SIGTERM,requestStop);
+}
+int cancelled(void) {return interrupted || atomic_load(&stopFlag);}
 @interface NTEControl:NSObject
 @property BOOL running;
 @end
@@ -226,7 +235,7 @@ int cancelled(void) {return atomic_load(&stopFlag);}
             self.running=NO;
             if(cancelled())return;
             [NSApp stopModal];
-            NSDictionary *labels=@{@10:@"活跃度页",@11:@"检测到可领任务",@12:@"检测到候选宝箱",@13:@"检测到邮件领取按钮",@14:@"检测到战斗",@15:@"未识别到可执行场景",@16:@"游戏入口，未操作",@17:@"当前页面已停止操作"};
+            NSDictionary *labels=@{@10:@"活跃度页",@11:@"检测到可领任务",@12:@"检测到候选宝箱",@13:@"检测到邮件领取按钮",@14:@"检测到战斗",@15:@"未识别到可执行场景",@16:@"游戏入口，未操作",@17:@"当前页面已停止操作",@18:@"剧情对话",@19:@"地图传送",@20:@"喷泉签到",@21:@"环期领取",@22:@"钓鱼",@23:@"渔获大作战",@24:@"识别到其他任务面板，未执行"};
             if(!mode && status>100 && status<=131) {
                 NSMutableArray *marks=[NSMutableArray array];
                 for(int i=0;i<5;i++) if((status-100)&(1<<i)) [marks addObject:@((i+1)*20).stringValue];
@@ -253,10 +262,12 @@ static void menu(void){
     NSAlert *panel=[NSAlert new];
     panel.messageText=@"NTE Mac · Alpha";
     panel.informativeText=@"屏幕录制、辅助功能均已通过。请先在游戏中打开相应页面。除只读识别外均会尝试向异环发送输入，最长 30 秒。存在误操作和账号风险。";
-    for(NSString *title in @[@"只读识别",@"领取当前页活跃奖励",@"领取全部邮件附件",@"战斗普攻",@"退出"])
-        [panel addButtonWithTitle:title];
-    NSInteger mode=[panel runModal]-NSAlertFirstButtonReturn;
-    if(mode>=0 && mode<4) [[NTEControl new] runTask:(int)mode];
+    NSPopUpButton *menu=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,280,28) pullsDown:NO];
+    [menu addItemsWithTitles:@[@"只读识别",@"领取当前页活跃奖励",@"领取全部邮件附件",@"战斗普攻",@"跳过当前对话",@"传送至选中地点",@"喷泉签到选项",@"环期任务领取",@"钓鱼一轮（实验）",@"渔获大作战（实验）",@"单角色战斗 · 技能冷却识别"]];
+    panel.accessoryView=menu;
+    [panel addButtonWithTitle:@"运行所选任务"];
+    [panel addButtonWithTitle:@"退出"];
+    if([panel runModal]==NSAlertFirstButtonReturn) [[NTEControl new] runTask:(int)menu.indexOfSelectedItem];
 }
 
 static void showPermissions(void) {

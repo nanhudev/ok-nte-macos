@@ -25,6 +25,16 @@ pub enum Plan {
     Mail(u16, u16),
     Fight,
     Boss,
+    Panel(&'static str),
+    Skip(u16, u16),
+    Advance,
+    Travel(u16, u16),
+    Pass(u16, u16),
+    Sign(u16, u16),
+    Cast,
+    WaitBite,
+    Frenzy(i32),
+    Bar(crate::fishing::Bar),
 }
 fn pink(r: u8, g: u8, b: u8) -> bool {
     r > 180 && g < 150 && b > 85 && b < 215 && r.saturating_sub(g) > 70
@@ -177,6 +187,9 @@ impl Frame {
         bits
     }
     pub fn plan(&self) -> Plan {
+        self.plan_in_session(false)
+    }
+    pub fn plan_in_session(&self, fishing: bool) -> Plan {
         use Plan::*;
         if [
             "重新挑战",
@@ -302,8 +315,19 @@ impl Frame {
             }
             return Daily;
         }
-        if self.head("设置") || self.head("背包") || self.has("领取") {
+        if self.head("设置") || self.head("背包") {
             return Stop;
+        }
+        if let Some(scene) = crate::scenes::detect(self) {
+            return scene;
+        }
+        if self.has("领取") {
+            return Stop;
+        }
+        if fishing {
+            if let Some(bar) = crate::fishing::detect(self) {
+                return Bar(bar);
+            }
         }
         let player = self.bar(619..706, 455..810, 30, 235, white);
         if player && self.bar(32..99, 330..930, 110, 520, red) {

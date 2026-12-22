@@ -1,4 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
+mod combat;
+mod fishing;
+mod rhythm;
+mod routine;
+mod scenes;
+mod session;
+mod templates;
 mod vision;
 use std::{
     env,
@@ -19,6 +26,7 @@ struct Window {
     h: f64,
 }
 extern "C" {
+    fn handle_interrupts();
     fn permissions() -> i32;
     fn app_panel() -> i32;
     fn cancelled() -> i32;
@@ -30,7 +38,7 @@ extern "C" {
         cb: extern "C" fn(*mut c_void, *const c_char, f64, f64, f32),
         ctx: *mut c_void,
     ) -> i32;
-    fn send_action(w: Window, x: f64, y: f64, key: i32, bg: i32) -> i32;
+    fn send_action(w: Window, x: f64, y: f64, key: i32, bg: i32, hold: u32) -> i32;
 }
 extern "C" fn word(ctx: *mut c_void, text: *const c_char, x: f64, y: f64, conf: f32) {
     if conf < 0.35 || text.is_null() {
@@ -45,11 +53,15 @@ extern "C" fn word(ctx: *mut c_void, text: *const c_char, x: f64, y: f64, conf: 
     lines.push(Word { text, x, y })
 }
 fn scan(path: Option<&str>) -> Result<(Window, Plan), String> {
-    scan_mode(path, true)
+    scan_mode(path, true, false).map(|(w, p, ..)| (w, p))
 }
-fn scan_mode(path: Option<&str>, read_only: bool) -> Result<(Window, Plan), String> {
+fn scan_mode(
+    path: Option<&str>,
+    read_only: bool,
+    fishing: bool,
+) -> Result<(Window, Plan, combat::Ready, u64), String> {
     let (window, f) = read_frame(path, read_only)?;
-    let plan = f.plan();
+    let plan = f.plan_in_session(fishing);
     if path.is_none()
         && matches!(
             plan,
@@ -62,7 +74,20 @@ fn scan_mode(path: Option<&str>, read_only: bool) -> Result<(Window, Plan), Stri
             vision::remaining(score, spent, vision::DAILY_STAMINA_REQUIREMENT)
         );
     }
-    Ok((window, plan))
+    let ready = if matches!(plan, Plan::Fight | Plan::Boss) {
+        combat::readiness(&f)
+    } else {
+        combat::Ready::default()
+    };
+    let signature = if read_only {
+        0
+    } else {
+        f.rgba
+            .iter()
+            .step_by(397)
+            .fold(0u64, |h, &v| h.rotate_left(7).wrapping_add(v as u64))
+    };
+    Ok((window, plan, ready, signature))
 }
 fn read_frame(path: Option<&str>, read_only: bool) -> Result<(Window, Frame), String> {
     let mut f = Frame::new();
@@ -109,11 +134,19 @@ fn read_frame(path: Option<&str>, read_only: bool) -> Result<(Window, Frame), St
 enum Action {
     Click(u16, u16),
     Key(i32),
+    Hold(i32, u32),
 }
 fn decide(mode: &str, p: Plan, step: usize, combo: &[u8]) -> Option<Action> {
     use Plan::*;
     match (mode, p) {
         ("daily", Claim(x, y) | Gift(x, y)) | ("mail", Mail(x, y)) => Some(Action::Click(x, y)),
+        ("story", Skip(x, y))
+        | ("travel", Travel(x, y))
+        | ("fountain", Sign(x, y))
+        | ("pass", Pass(x, y)) => Some(Action::Click(x, y)),
+        ("story", Advance) => Some(Action::Key(49)),
+        ("fish", Cast | WaitBite) => Some(Action::Key(3)),
+        ("frenzy", Frenzy(k)) => Some(Action::Key(k)),
         ("combat", Fight | Boss) => match combo[step % combo.len()] {
             b'a' => Some(Action::Click(640, 360)),
             SKILL => Some(Action::Key(14)),
@@ -138,6 +171,7 @@ fn run() -> Result<(), String> {
     if args.is_empty() && unsafe { app_panel() } == 1 {
         return Ok(());
     }
+    unsafe { handle_interrupts() }
     dispatch(args)
 }
 #[no_mangle]
@@ -147,6 +181,13 @@ extern "C" fn start_task(which: i32) -> i32 {
         1 => "daily",
         2 => "mail",
         3 => "combat",
+        4 => "story",
+        5 => "travel",
+        6 => "fountain",
+        7 => "pass",
+        8 => "fish",
+        9 => "frenzy",
+        10 => "combat",
         _ => return -1,
     };
     if which == 0 {
@@ -160,6 +201,13 @@ extern "C" fn start_task(which: i32) -> i32 {
                 Plan::Gift(..) => 12,
                 Plan::Mail(..) => 13,
                 Plan::Fight | Plan::Boss => 14,
+                Plan::Skip(..) | Plan::Advance => 18,
+                Plan::Travel(..) => 19,
+                Plan::Sign(..) => 20,
+                Plan::Pass(..) => 21,
+                Plan::Cast | Plan::WaitBite | Plan::Bar(_) => 22,
+                Plan::Frenzy(_) => 23,
+                Plan::Panel(_) => 24,
                 _ => 15,
             },
             Err(_) => -1,
@@ -170,6 +218,11 @@ extern "C" fn start_task(which: i32) -> i32 {
         "--execute".into(),
         "--background".into(),
         "--seconds=30".into(),
+        if which == 10 {
+            "--combo=auto".into()
+        } else {
+            "--combo=a".into()
+        },
     ]) {
         Ok(()) => 0,
         Err(_) => -1,
@@ -179,7 +232,21 @@ fn dispatch(args: Vec<String>) -> Result<(), String> {
     let mode = args.first().map(String::as_str).unwrap_or("help");
     match mode {
         "help" | "--help" | "-h" => {
-            println!("nte-mac doctor | replay FILE... | inspect | daily | mail | combat\nLive modes observe once unless --execute. Optional --background, --seconds=1..300, --combo=aeaar. Ctrl-C stops.");
+            println!("nte-mac doctor | catalog | rhythm-replay MS=FILE... | routine [ID|-ID ...] | features FILE... | replay FILE... | inspect | daily | mail | combat | story | travel | fountain | pass | fish | frenzy\nLive modes observe once unless --execute. Optional --background, --seconds=1..300, --combo=aeaar or --combo=auto. Ctrl-C stops.");
+            return Ok(());
+        }
+        "rhythm-replay" if args.len() > 1 => return rhythm::replay(&args[1..]),
+        "routine" => return routine::preview(&args[1..]),
+        "catalog" if args.len() == 1 => {
+            templates::inventory();
+            return Ok(());
+        }
+        "features" if args.len() > 1 => {
+            for path in &args[1..] {
+                let (_, f) = read_frame(Some(path), true)?;
+                println!("Plan {:?}", f.plan());
+                templates::report(&f);
+            }
             return Ok(());
         }
         "doctor" => {
@@ -197,7 +264,8 @@ fn dispatch(args: Vec<String>) -> Result<(), String> {
             }
             return Ok(());
         }
-        "inspect" | "daily" | "mail" | "combat" => {}
+        "inspect" | "daily" | "mail" | "combat" | "story" | "travel" | "fountain" | "pass"
+        | "fish" | "frenzy" => {}
         _ => return Err("Unknown mode or missing file. See --help".into()),
     }
     let (mut execute, mut bg, mut seconds, mut combo) = (false, false, 30u64, "a");
@@ -215,7 +283,8 @@ fn dispatch(args: Vec<String>) -> Result<(), String> {
     if !(1..=300).contains(&seconds)
         || combo.is_empty()
         || combo.len() > 64
-        || !combo.bytes().all(|b| b"aeqr".contains(&b))
+        || (combo != "auto" && !combo.bytes().all(|b| b"aeqr".contains(&b)))
+        || (combo == "auto" && mode != "combat")
         || mode == "inspect" && execute
     {
         return Err("Invalid options".into());
@@ -229,83 +298,105 @@ fn dispatch(args: Vec<String>) -> Result<(), String> {
     }
     let start = Instant::now();
     let limit = Duration::from_secs(seconds);
-    let mut previous = None;
-    let mut last_sent = None;
-    let mut steps = 0;
+    let mut rotation = combat::Rotation::default();
+    let mut state = session::Session::default();
     let mut missing: Option<Instant> = None;
     while start.elapsed() < limit && unsafe { cancelled() } == 0 {
         let before = Instant::now();
-        let (w, p) = scan_mode(None, !execute)?;
+        let (w, p, skills, signature) =
+            scan_mode(None, !execute, mode == "fish" && state.steps > 0)?;
         if execute && before.elapsed() > Duration::from_millis(1500) {
             return Err("Frame too old".into());
         }
+        let auto = [rotation.choose(skills)];
+        let sequence = if combo == "auto" {
+            &auto[..]
+        } else {
+            combo.as_bytes()
+        };
         println!("Observation {p:?}");
+        if combo == "auto" {
+            println!("Skill flags {skills:?}, suggested key {}", auto[0] as char)
+        }
         if !execute {
             return Ok(());
         }
-        // Mirror CombatCheck's uncertainty interval, but never attack while uncertain.
-        if mode == "combat" && steps > 0 && p == Plan::Unknown {
+        if matches!(p, Plan::Stop | Plan::Entry) {
+            return Err("Protected screen".into());
+        }
+        state.check_frozen(signature)?;
+        let ready = state.confirm(w, p, start.elapsed().as_millis() as u64)?;
+        if mode == "combat" && state.steps > 0 && p == Plan::Unknown {
             if missing.get_or_insert_with(Instant::now).elapsed()
-                < Duration::from_millis(vision::UNCERTAIN_MS)
+                >= Duration::from_millis(vision::UNCERTAIN_MS)
             {
-                previous = Some((w, p));
-                thread::sleep(Duration::from_millis(85));
+                break;
+            }
+            thread::sleep(Duration::from_millis(85));
+            continue;
+        }
+        missing = None;
+        if !ready {
+            thread::sleep(Duration::from_millis(95));
+            continue;
+        }
+        if state.confirmed_result(p) {
+            println!("Result indicator confirmed in two frames. Verify inventory in game.");
+            return Ok(());
+        }
+        if mode == "fish" && matches!(p, Plan::WaitBite) && state.last == Some(p) {
+            thread::sleep(Duration::from_millis(160));
+            continue;
+        }
+        let Some(action) = state.action(mode, p, sequence)? else {
+            if mode == "fish" && matches!(p, Plan::Bar(_)) && state.steps > 0 {
+                thread::sleep(Duration::from_millis(30));
                 continue;
             }
-        } else {
-            missing = None
-        }
-        let Some(action) = decide(mode, p, steps, combo.as_bytes()) else {
-            if let (Some(Plan::Gift(x, _)), Plan::Claimed(bits)) = (last_sent, p) {
-                if vision::CHESTS
-                    .iter()
-                    .enumerate()
-                    .any(|(i, &cx)| cx == usize::from(x) && bits & (1 << i) != 0)
-                {
-                    println!(
-                        "Claim mark visible at the targeted milestone. Verify inventory in game."
-                    );
-                    return Ok(());
-                }
+            if state.last.is_some() {
+                return Err("Scene changed. Check outcome in game.".into());
             }
-            if last_sent.is_some() {
-                return Err("Scene changed; check outcome in game.".into());
-            }
-            return Ok(());
+            break;
         };
-        if let Some((old, prior)) = previous {
-            if w != old {
-                return Err("Window changed".into());
-            }
-            if same(prior, p) {
-                if mode != "combat" && last_sent.is_some_and(|old| same(old, p)) {
-                    return Err("No confirmed change. Stopped before repeat.".into());
-                }
-                if start.elapsed() >= limit || unsafe { cancelled() } != 0 {
-                    break;
-                }
-                let (x, y, k) = match action {
-                    Action::Key(k) => (0., 0., k),
-                    Action::Click(x, y) => (x as f64 / W as f64, y as f64 / H as f64, -1),
-                };
-                if unsafe { send_action(w, x, y, k, bg as i32) } != 1 {
-                    return Err("Focus, permission or geometry changed".into());
-                }
-                println!("Posted {action:?}. Delivery unverified.");
-                steps += 1;
-                last_sent = Some(p);
-                if mode == "mail" || (mode == "daily" && steps >= 12) {
-                    break;
-                }
-                if mode != "combat" {
-                    thread::sleep(Duration::from_millis(950))
-                }
-            }
+        if start.elapsed() >= limit || unsafe { cancelled() } != 0 {
+            break;
         }
-        previous = Some((w, p));
-        thread::sleep(Duration::from_millis(130));
+        let (x, y, k, t) = match action {
+            Action::Key(k) => (0., 0., k, 42),
+            Action::Hold(k, t) => (0., 0., k, t),
+            Action::Click(x, y) => (x as f64 / W as f64, y as f64 / H as f64, -1, 42),
+        };
+        if unsafe { send_action(w, x, y, k, bg as i32, t) } != 1 {
+            return Err("Focus, permission or geometry changed".into());
+        }
+        println!("Posted {action:?}. Delivery unverified.");
+        if combo == "auto" {
+            rotation.sent(auto[0])
+        }
+        state.posted(p, &action);
+        if matches!(mode, "mail" | "travel" | "story" | "fountain" | "pass")
+            || mode == "daily" && state.steps >= 12
+        {
+            break;
+        }
+        let delay = match mode {
+            "combat" => 130,
+            "fish" if matches!(p, Plan::Bar(_)) => 25,
+            "frenzy" => 100,
+            "fish" => 350,
+            _ => 950,
+        };
+        for _ in 0..delay / 5 {
+            if start.elapsed() >= limit || unsafe { cancelled() } != 0 {
+                break;
+            }
+            thread::sleep(Duration::from_millis(5))
+        }
     }
-    println!("Stopped after {steps} inputs. Verify rewards in game.");
+    println!(
+        "Stopped after {} inputs. Verify rewards in game.",
+        state.steps
+    );
     Ok(())
 }
 fn main() -> ExitCode {
@@ -414,7 +505,9 @@ mod tests {
                 matches!(plan, Plan::Stop | Plan::Entry),
                 "{label}: {plan:?}"
             );
-            for mode in ["daily", "mail", "combat"] {
+            for mode in [
+                "daily", "mail", "combat", "story", "travel", "fountain", "pass", "fish", "frenzy",
+            ] {
                 assert_eq!(decide(mode, plan, 0, b"a"), None);
             }
         }
@@ -423,7 +516,9 @@ mod tests {
     fn inspect_cannot_execute() {
         assert!(dispatch(vec!["inspect".into(), "--execute".into()]).is_err());
         if cfg!(feature = "inspect-only") {
-            for mode in ["daily", "combat", "mail"] {
+            for mode in [
+                "daily", "mail", "combat", "story", "travel", "fountain", "pass", "fish", "frenzy",
+            ] {
                 assert!(dispatch(vec![mode.into(), "--execute".into()])
                     .unwrap_err()
                     .contains("only supports inspection"));
@@ -474,8 +569,52 @@ mod replay_tests {
                 continue;
             }
             count += 1;
-            let p = read(&format!("ok_templates/{file}"));
+            let (_, mut frame) = read_frame(
+                Some(base.join("ok_templates").join(&file).to_str().unwrap()),
+                true,
+            )
+            .unwrap();
+            frame.words.clear();
+            let p = frame.plan();
+            for region in templates::REGIONS
+                .iter()
+                .filter(|r| format!("{}.png", r.source) == file)
+            {
+                assert!(region.locate(&frame).is_some(), "missed {}", region.name);
+            }
+            for (name, text, x, y) in [
+                ("10.png", "一键领取", 0.878, 0.819),
+                ("13.png", "传送", 0.80, 0.89),
+            ] {
+                if file != name {
+                    continue;
+                }
+                assert!(matches!(p, Plan::Panel(_)));
+                frame.words.push(Word {
+                    text: text.into(),
+                    x: 0.04,
+                    y,
+                });
+                assert_eq!(frame.plan(), p);
+                frame.words[0].x = x;
+                assert!(matches!(frame.plan(), Plan::Travel(..) | Plan::Pass(..)));
+            }
+            if matches!(
+                file.as_str(),
+                "5.png" | "8.png" | "9.png" | "10.png" | "13.png" | "57.png" | "58.png"
+            ) {
+                frame.words.push(Word {
+                    text: "确认购买".into(),
+                    x: 0.5,
+                    y: 0.5,
+                });
+                assert_eq!(frame.plan(), Plan::Stop);
+            }
             match file.as_str() {
+                "5.png" => assert!(matches!(p, Plan::Skip(..))),
+                "8.png" => assert_eq!(p, Plan::Cast),
+                "57.png" => assert!(matches!(p, Plan::Sign(..))),
+                "58.png" => assert_eq!(p, Plan::Frenzy(14)),
                 "21.png" => assert_eq!(p, Plan::Entry),
                 "3.png" => assert!(matches!(p, Plan::Mail(145..=182, 645..=685))),
                 "9.png" => assert!(matches!(p, Plan::Claim(285..=960, 530..=570))),
@@ -485,7 +624,12 @@ mod replay_tests {
                 _ => assert!(
                     matches!(
                         p,
-                        Plan::Stop | Plan::Daily | Plan::Unknown | Plan::Guide | Plan::Entry
+                        Plan::Stop
+                            | Plan::Daily
+                            | Plan::Unknown
+                            | Plan::Guide
+                            | Plan::Entry
+                            | Plan::Panel(_)
                     ),
                     "{file} unexpectedly gave {p:?}"
                 ),

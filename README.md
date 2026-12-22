@@ -1,4 +1,4 @@
-# NTE Mac · 0.1.0-alpha.2
+# NTE Mac · 0.1.0-alpha.3
 
 [ok-nte](https://github.com/BnanZ0/ok-nte) 的非官方 macOS 移植。Rust 负责识别、决策和执行边界，Objective-C 负责连接 Apple 框架。当前为实验性源码预览，**尚未在真实游戏中验证后台输入或奖励到账**。请勿无人值守运行。
 
@@ -17,12 +17,18 @@ open "target/NTE Mac 只读诊断.app"
 
 ## 当前覆盖
 
+[逐项查看全部 37 个上游入口](PARITY.md)。仅在指定页面使用对应模式。下表列出已接入的部分。
+
 | 模式 | 可识别的内容 | 限制 |
 | --- | --- | --- |
 | 只读识别 | 游戏入口、探索指南、活跃奖励、领取标记、邮件、普通战斗和 Boss | 不操作游戏 |
 | 日常 | 已打开的活跃度页上的「领取」和亮色宝箱 | 不自动刷满 100，不消费体力。相同位置无变化会停止 |
 | 邮件 | 已打开邮件页上的领取全部附件 | 只尝试一次，不删除邮件 |
-| 战斗 | 敌方血条及玩家状态条，普攻与指定按键轮换 | 未移植角色规划器、自动走位、音频闪避、自动选关或重试 |
+| 战斗 | 敌方血条及玩家状态条，普攻、指定按键轮换和单角色技能冷却识别 | 未移植角色规划器、自动走位、音频闪避、自动选关或重试 |
+| 对话与地图 | 已打开的剧情跳过、对话推进或传送按钮 | 只执行一步，不自动选分支或发送消息 |
+| 喷泉和环期 | 已打开页面的签到选项、带指定文字的环期一键领取 | 不选择投币，不自动确认 |
+| 钓鱼 | 单轮 F 键抛竿、咬钩、A/D 控条和结果指示 | 实机速度未验证，不买饵或卖鱼 |
+| 渔获大作战 | 根据可见提示选择 E、W、Q 并复查页面 | 需手动进入活动 |
 
 没有实现 Windows 版本的完整日常队列、商店、抽卡、自动登录和音频捕获。无游戏内存读取或注入。屏幕识别可能误判，第三方自动化可能造成账号处罚，请先核对游戏规则。系统权限本身可覆盖其他应用。代码按国服客户端 com.pwrd.yh.ios 的进程号筛选游戏主窗口。输入模式必须找到唯一可见的合格窗口，事件只发给该进程。只读模式也可尝试捕获不可见窗口，返回的画面可能已过时，不能用来确认任务完成。建议 16:9、1080p 以上、默认中文布局。最小化、多窗口、UI 改版和游戏拒收事件都会影响结果。工具不调整音量。
 
@@ -44,14 +50,21 @@ open "target/NTE Mac.app"
 命令行程序的权限可能与应用不同。默认只观察，只有显式添加 `--execute` 才尝试输入，后台还需要 `--background`。Ctrl-C 停止。
 
 ```sh
+target/release/nte-mac catalog
+target/release/nte-mac routine daily_anomaly_hunter -daily_claim
+target/release/nte-mac features /path/to/fixture.png
+target/release/nte-mac rhythm-replay 0=first.png 85=second.png
 target/release/nte-mac doctor
 target/release/nte-mac inspect
 target/release/nte-mac replay /path/to/fixture.png
 target/release/nte-mac daily
 target/release/nte-mac combat --combo=aeaarq --seconds=15
+target/release/nte-mac combat --combo=auto
 ```
 
-a 表示左键，e、q、r 对应上游默认技能、终结技和弧盘键。仅适用于相同物理键位。遇到暂停、购买提示、窗口变化或识别异常时应停止。不能保证识别所有弹窗。实机 Vision 请求失败会拒绝发送输入，离线回放允许使用像素规则。后台投递事件成功只代表已发出。
+routine 仅预览队列。参数按顺序指定任务，前缀 - 表示关闭，未列出的项目按上游规则补入。rhythm-replay 仅读取按毫秒升序排列的演奏帧，输出可能的按键，不发送输入。features 显示各个区域的匹配位置和相关系数。
+
+story、travel、fountain、pass、fish 和 frenzy 依次对应对话、传送、喷泉、环期、钓鱼和渔获大作战。combat 的 auto 选项比较普攻、技能和终结技的基础分数，连续两帧高亮并且未检测到冷却数字才尝试技能。技能使用后需要先熄灭两帧才重新参与判断。仅支持单角色。固定轮换中的 a 表示左键，e、q、r 对应上游默认技能、终结技和弧盘键。仅适用于相同物理键位。遇到暂停、购买提示、窗口变化或识别异常时应停止。不能保证识别所有弹窗。实机 Vision 请求失败会拒绝发送输入，离线回放允许使用像素规则。后台投递事件成功只代表已发出。
 
 ## 上游同步与测试
 
@@ -60,7 +73,8 @@ a 表示左键，e、q、r 对应上游默认技能、终结技和弧盘键。�
 ```sh
 export NTE_UPSTREAM=/path/to/ok-nte
 python3 tools/sync.py "$NTE_UPSTREAM"
-git diff -- src/features.rs
+python3 tools/catalog.py "$NTE_UPSTREAM"
+git diff -- src/features.rs src/catalog.rs
 cargo fmt --check
 cargo test --release --locked -- --include-ignored
 ```
@@ -73,7 +87,7 @@ cargo test --release --locked -- --include-ignored
 
 | 项目 | 结果 |
 | --- | --- |
-| 本地发布构建 | 普通版和只读版各通过 11 项测试，包括 144 组体力差分、68 张上游图片、领取标记和敏感界面停止测试 |
+| 本地发布构建 | 普通版和只读版各通过 23 项测试，含 144 组体力、5,418 组控条、2,048 组队列差分，68 张上游图片、118 个标注自匹配和 10 万次交替状态测试 |
 | 离线回放 | 测试环境中 Vision 不可用，使用图像特征。文字停止条件另外用模拟 OCR 数据验证 |
 | 实机捕获 | 开发版在普通窗口失焦时捕获 1920×1249 画面，Vision 返回 9 行结果。识别行数不能衡量识别准确率 |
 | 全屏与最小化 | 另一个桌面上的不可见全屏窗口曾返回 ScreenCaptureKit 错误 -3811。建议使用普通窗口 |

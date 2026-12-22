@@ -102,5 +102,31 @@ login,(gx,gy,gw,gh)=annotation("login_setting")
 emit("GEAR","[usize;2]",[gx+gw//2,gy+gh//2])
 claimed,(cx,cy,cw,ch)=annotation("f1_activity_claimed")
 signature(claimed,"CHECK_MARK",cx,cy,cw//3,ch//3)
+# Only parse the constants section. Later classes use Python 3.12 generics.
+planner=(root/"src/combat/planner/types.py").read_text().split("FIELD_CLAIM_SCORES =",1)[0]
+scores=assignment(ast.parse(planner),"ACTION_TAG_SCORES")
+weights={k.attr:ast.literal_eval(v) for k,v in zip(scores.keys,scores.values)}
+emit("ACTION_SCORES","[i32;3]",[weights[k+"_ACTION"] for k in ("DEFAULT","SKILL","ULTIMATE")])
+white=ast.literal_eval(assignment(parse("__init__.py"),"text_white_color"))
+emit("TEXT_WHITE","[(u8,u8);3]",[white[k] for k in "rgb"])
+routine=parse("tasks/daily/DailyRoutineTask.py")
+lines.append("pub static DAILY_TASKS:&[(&str,&str,bool,&str)]=&[")
+for item in assignment(routine,"DAILY_ROUTINE_ENTRIES").elts:
+    task=item.args[0]
+    if isinstance(task,ast.Name):task=assignment(routine,task.id)
+    ident=ast.literal_eval(task)
+    enabled=len(item.args)>2 and ast.literal_eval(item.args[2])
+    group=ast.literal_eval(item.args[3]) if len(item.args)>3 else ""
+    lines.append(f'({json.dumps(ident)},"{item.args[1].id}",{str(enabled).lower()},{json.dumps(group)}),')
+lines.append("];")
+music=parse("tasks/onetime/RhythmTask.py")
+const=lambda name:ast.literal_eval(assignment(music,name))
+keys=const("DETECT_POINTS")
+assert list(keys)==list("dfjk")
+emit("TRACKS","[(usize,usize);4]",[(int(x*1280),int(y*720)) for x,y in keys.values()])
+emit("NOTE_RADIUS","[usize;2]",[const("DETECT_RADIUS_X"),const("DETECT_RADIUS_Y")])
+emit("BRIGHTNESS","u16",const("BRIGHTNESS_THRESHOLD"))
+emit("RATIO","f64",const("DARK_RATIO_THRESHOLD"))
+emit("RETRIGGER","u64",round(const("RETRIGGER_INTERVAL")*1000))
 out.write_text("\n".join(lines)+"\n")
 subprocess.run(["rustfmt",str(out)],check=True)

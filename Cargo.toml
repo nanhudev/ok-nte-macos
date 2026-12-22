@@ -1,6 +1,6 @@
 [package]
 name = "nte-mac"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 edition = "2021"
 license = "GPL-3.0-only"
 description = "Experimental macOS visual assistant for Neverness to Everness"

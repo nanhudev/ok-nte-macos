@@ -72,3 +72,27 @@ pub const CHECK_MARK: &[u8] = &[
     155, 49, 120, 45, 45, 45, 72, 155, 116, 76, 93, 90, 119, 59, 150, 81, 64, 60, 102, 33, 116,
     161, 96, 25, 71, 15, 142, 37, 17, 51, 18, 24, 133, 6, 51, 141, 70, 42, 58, 131, 82,
 ];
+pub const ACTION_SCORES: [i32; 3] = [10, 75, 200];
+pub const TEXT_WHITE: [(u8, u8); 3] = [(244, 255), (244, 255), (244, 255)];
+pub static DAILY_TASKS: &[(&str, &str, bool, &str)] = &[
+    ("anomaly_pilgrimage", "AnomalyPilgrimage", false, ""),
+    ("daily_anomaly", "AnomalyTask", true, "daily_anomaly"),
+    (
+        "daily_anomaly_hunter",
+        "AnomalyHunter",
+        false,
+        "daily_anomaly",
+    ),
+    ("coffee", "CoffeeTask", false, ""),
+    ("daily_claim", "DailyClaimTask", true, ""),
+    ("cinema_date", "CinemaDateTask", false, ""),
+    ("fountain", "FountainTask", false, ""),
+    ("furniture", "FurnitureTask", false, ""),
+    ("gift", "GiftTask", false, ""),
+    ("store_purchase", "StoreTask", false, ""),
+];
+pub const TRACKS: [(usize, usize); 4] = [(294, 555), (519, 555), (760, 555), (985, 555)];
+pub const NOTE_RADIUS: [usize; 2] = [5, 10];
+pub const BRIGHTNESS: u16 = 100;
+pub const RATIO: f64 = 0.06;
+pub const RETRIGGER: u64 = 85;
